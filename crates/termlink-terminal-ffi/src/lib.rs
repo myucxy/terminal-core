@@ -4657,6 +4657,141 @@ mod tests {
         u32::from_le_bytes(bytes[offset..offset + 4].try_into().expect("u32 field"))
     }
 
+    #[test]
+    fn cursor_blink_private_mode_v4_abi_roundtrips_render_queries_and_snapshots() {
+        let config = TlTerminalConfigV4 {
+            columns: 32,
+            rows: 2,
+            initial_source_sequence: 63,
+            width_profile: 1,
+            ..graphics_config()
+        };
+        // SAFETY: This test owns every terminal/checkpoint and releases each
+        // returned buffer; input bytes stay readable for every C ABI call.
+        unsafe {
+            let mut terminal = ptr::null_mut();
+            assert_eq!(tl_terminal_create_v4(&config, &mut terminal), STATUS_OK);
+            for (sequence, bytes, blinking, mode_reply, shape_reply) in [
+                (
+                    63,
+                    b"\x1b[4 q\x1b[?12lOFF".as_slice(),
+                    0,
+                    b"\x1b[?12;2$y".as_slice(),
+                    b"\x1bP1$r4 q\x1b\\".as_slice(),
+                ),
+                (
+                    66,
+                    b"\x1b[?12hON".as_slice(),
+                    1,
+                    b"\x1b[?12;1$y".as_slice(),
+                    b"\x1bP1$r3 q\x1b\\".as_slice(),
+                ),
+            ] {
+                assert_eq!(
+                    tl_terminal_apply_event(terminal, &output(sequence, bytes)),
+                    STATUS_OK
+                );
+                let mut replies = empty_buffer();
+                assert_eq!(
+                    tl_terminal_apply_event_with_host_effects_v2(
+                        terminal,
+                        &output(sequence + 1, b"\x1b[?12$p\x1bP$q q\x1b\\"),
+                        &mut replies,
+                    ),
+                    STATUS_OK
+                );
+                assert_eq!(
+                    host_effect_payloads(&copy_and_free(replies)),
+                    [mode_reply, shape_reply]
+                );
+                let frozen = checkpoint(terminal);
+                let mut frame = empty_buffer();
+                assert_eq!(
+                    tl_terminal_checkpoint_export_render_frame_v4(
+                        frozen,
+                        MAX_RENDER_FRAME_V4_BYTES as u64,
+                        &mut frame,
+                    ),
+                    STATUS_OK
+                );
+                let frame = copy_and_free(frame);
+                assert_eq!(&frame[..8], b"TLRFRM4\0");
+                assert_eq!(frame[68], 1, "mode 12 must retain the underline shape");
+                assert_eq!(frame[69], blinking, "published V4 cursor blink byte");
+                let snapshot = copy_and_free(export(frozen));
+                let mut restored = ptr::null_mut();
+                assert_eq!(
+                    tl_terminal_import_snapshot(
+                        snapshot.as_ptr(),
+                        snapshot.len() as u64,
+                        &mut restored
+                    ),
+                    STATUS_OK
+                );
+                let restored_checkpoint = checkpoint(restored);
+                let mut restored_frame = empty_buffer();
+                assert_eq!(
+                    tl_terminal_checkpoint_export_render_frame_v4(
+                        restored_checkpoint,
+                        MAX_RENDER_FRAME_V4_BYTES as u64,
+                        &mut restored_frame,
+                    ),
+                    STATUS_OK
+                );
+                assert_eq!(copy_and_free(restored_frame), frame);
+                assert_eq!(
+                    tl_terminal_apply_event(terminal, &output(sequence + 2, b"CONTINUE")),
+                    STATUS_OK
+                );
+                assert_eq!(
+                    tl_terminal_apply_event(restored, &output(sequence + 2, b"CONTINUE")),
+                    STATUS_OK
+                );
+                tl_terminal_checkpoint_destroy(restored_checkpoint);
+                tl_terminal_checkpoint_destroy(frozen);
+                tl_terminal_destroy(restored);
+            }
+            tl_terminal_destroy(terminal);
+        }
+    }
+
+    #[test]
+    fn cursor_blink_private_mode_v4_abi_keeps_unknown_mixed_mode_failed_closed() {
+        let config = TlTerminalConfigV4 {
+            width_profile: 1,
+            ..graphics_config()
+        };
+        // SAFETY: Locally owned live handles and empty output buffers are
+        // released below. Rejected events borrow their bytes for the call.
+        unsafe {
+            let mut terminal = ptr::null_mut();
+            assert_eq!(tl_terminal_create_v4(&config, &mut terminal), STATUS_OK);
+            assert_eq!(
+                tl_terminal_apply_event(terminal, &output(0, b"\x1b[?12l")),
+                STATUS_OK
+            );
+            assert_eq!(
+                tl_terminal_apply_event(terminal, &output(1, b"\x1b[?12;9999h")),
+                STATUS_UNSUPPORTED
+            );
+            let mut diagnostic = empty_buffer();
+            assert_eq!(
+                tl_terminal_export_failure_diagnostic_v2(terminal, &mut diagnostic),
+                STATUS_OK
+            );
+            let diagnostic =
+                String::from_utf8(copy_and_free(diagnostic)).expect("ASCII diagnostic");
+            assert!(diagnostic.contains("sequence=<ESC>[?12;9999h\n"));
+            assert!(diagnostic.contains("rejected_parameter_index=1\nrejected_parameter=9999\n"));
+            assert!(diagnostic.contains("core_impact=failed_closed\n"));
+            assert_eq!(
+                tl_terminal_apply_event(terminal, &output(1, b"later")),
+                STATUS_FAILED_CLOSED
+            );
+            tl_terminal_destroy(terminal);
+        }
+    }
+
     fn u64_at(bytes: &[u8], offset: usize) -> u64 {
         u64::from_le_bytes(bytes[offset..offset + 8].try_into().expect("u64 field"))
     }

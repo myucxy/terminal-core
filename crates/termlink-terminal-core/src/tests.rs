@@ -1225,6 +1225,121 @@ fn synchronized_output_preserves_stale_future_gap_and_gate_priority_semantics() 
 }
 
 #[test]
+fn cursor_blink_private_mode_accepts_reported_sequence_and_continues_output() {
+    // Android TL-DIAG/2: event 63, ESC[?12l must not retire the mirror.
+    let mut terminal = Terminal::new_with_sequence(32, 2, 63).expect("terminal");
+    output(&mut terminal, 63, b"\x1b[?12lAFTER-BLINK-OFF").expect("mode 12 reset");
+    assert!(!terminal.cursor_blinking());
+    assert_eq!(terminal.cursor_shape(), CursorShape::Block);
+    assert!(!terminal.is_failed_closed());
+    assert!(row_text(&terminal, 0).starts_with("AFTER-BLINK-OFF"));
+    output(&mut terminal, 64, b"\x1b[?12h-ON").expect("mode 12 set");
+    assert!(terminal.cursor_blinking());
+    assert_eq!(terminal.next_source_sequence(), 65);
+}
+
+#[test]
+fn cursor_blink_private_mode_is_split_safe_and_retains_cursor_shape() {
+    for style in 0..=6 {
+        let mut seed = Terminal::new(16, 2).expect("terminal");
+        output(&mut seed, 0, format!("\x1b[{style} q").as_bytes()).expect("shape");
+        let shape = seed.cursor_shape();
+        let snapshot = seed.export_snapshot_v2().expect("seed snapshot");
+        for (bytes, blinking) in [
+            (b"\x1b[?12l".as_slice(), false),
+            (b"\x1b[?12h".as_slice(), true),
+        ] {
+            for split in 0..=bytes.len() {
+                let mut expected = Terminal::import_snapshot_v2(&snapshot).expect("expected");
+                output(&mut expected, 1, bytes).expect("whole sequence");
+                output(&mut expected, 2, b"").expect("matching sequence count");
+                let mut actual = Terminal::import_snapshot_v2(&snapshot).expect("actual");
+                output(&mut actual, 1, &bytes[..split]).expect("prefix");
+                output(&mut actual, 2, &bytes[split..]).expect("suffix");
+                assert_eq!(
+                    actual, expected,
+                    "style={style}, split={split}, bytes={bytes:?}"
+                );
+                assert_eq!(actual.cursor_shape(), shape);
+                assert_eq!(actual.cursor_blinking(), blinking);
+                assert_snapshot_self_closure(&actual);
+            }
+        }
+    }
+}
+
+#[test]
+fn cursor_blink_private_mode_and_decscusr_share_query_and_snapshot_state() {
+    let mut terminal = Terminal::new(8, 2).expect("terminal");
+    for (sequence, (bytes, reply)) in [
+        (b"\x1b[?12$p".as_slice(), b"\x1b[?12;1$y".as_slice()),
+        (b"\x1b[?12l\x1b[?12$p", b"\x1b[?12;2$y"),
+        (b"\x1b[3 q\x1b[?12$p", b"\x1b[?12;1$y"),
+        (b"\x1b[?12l\x1bP$q q\x1b\\", b"\x1bP1$r4 q\x1b\\"),
+        (b"\x1b[6 q\x1b[?12h\x1bP$q q\x1b\\", b"\x1bP1$r5 q\x1b\\"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let prepared = terminal
+            .prepare_event_with_host_effects_v2(Event::Output {
+                source_sequence: sequence as u64,
+                bytes,
+            })
+            .expect("mode 12 query");
+        assert_eq!(
+            host_effect_payloads(prepared.host_effect_frame_v2()),
+            [reply]
+        );
+        prepared.commit_with(|_| Ok::<(), ()>(())).expect("commit");
+        assert_snapshot_self_closure(&terminal);
+    }
+    let state = terminal.export_snapshot_v2().expect("snapshot");
+    let mut restored = Terminal::import_snapshot_v2(&state).expect("restore");
+    output(&mut restored, 5, b"\x1b[?12l\x1b[?12h\x1b[?12l").expect("repeated changes");
+    assert_eq!(restored.cursor_shape(), CursorShape::Bar);
+    assert!(!restored.cursor_blinking());
+    output(&mut restored, 6, b"\x1bc").expect("hard reset");
+    assert_eq!(restored.cursor_shape(), CursorShape::Block);
+    assert!(restored.cursor_blinking());
+    assert_snapshot_self_closure(&restored);
+}
+
+#[test]
+fn cursor_blink_private_mode_does_not_weaken_unknown_mode_or_atomic_rejection() {
+    let mut terminal = Terminal::new(8, 2).expect("terminal");
+    output(&mut terminal, 0, b"\x1b[?12;25l").expect("two supported modes");
+    assert!(!terminal.cursor_blinking());
+    assert!(!terminal.cursor_visible());
+    let rejected = terminal.prepare_event_with_host_effects_v2(Event::Output {
+        source_sequence: 1,
+        bytes: b"\x1b[?12;9999h",
+    });
+    assert!(matches!(
+        rejected,
+        Err(TerminalError::Unsupported("private mode"))
+    ));
+    drop(rejected);
+    assert!(terminal.is_failed_closed());
+    assert!(
+        !terminal.cursor_blinking(),
+        "a rejected batch must not commit mode 12"
+    );
+    assert_eq!(terminal.next_source_sequence(), 1);
+    assert!(!terminal.cursor_visible());
+    assert_eq!(
+        terminal.export_snapshot_v2(),
+        Err(TerminalError::FailedClosed)
+    );
+    assert!(
+        terminal
+            .failure_diagnostic_v2()
+            .expect("diagnostic")
+            .contains("rejected_parameter_index=1\nrejected_parameter=9999\n")
+    );
+}
+
+#[test]
 fn decscusr_maps_all_standard_cursor_styles_and_is_split_deterministic() {
     let cases: &[(&[u8], CursorShape, bool)] = &[
         (b"\x1b[ q", CursorShape::Block, true),

@@ -74,6 +74,10 @@ cargo +1.97.1 build -p termlink-terminal-ffi --release --locked --offline --targ
 
 DLL 位于 `target/x86_64-pc-windows-msvc/release/termlink_terminal_ffi.dll`。从仓库根运行以保留 [.cargo/config.toml](.cargo/config.toml) 的 Windows 静态 CRT 设置。Linux/macOS 的跨目标编译检查不能代替对应平台的运行与渲染验收。
 
+### 在 Mac 构建 iOS XCFramework
+
+[iOS 构建说明](docs/IOS_BUILD.md)使用固定 Rust 1.97.1 与 Xcode，在 Mac 本地构建设备 arm64、模拟器 arm64/x86_64，打包 `TermLinkTerminalCore.xcframework`，并生成独立 iOS 哈希锁和构建记录。2026-10-25 的实际构建与验证范围见该文档；应用仍需单独导入、链接并验收。
+
 ## 集成与构建
 
 ### Rust、C 与 Android

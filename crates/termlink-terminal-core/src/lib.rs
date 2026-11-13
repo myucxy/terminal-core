@@ -3028,6 +3028,7 @@ impl Terminal {
         let setting = if private {
             match parameter {
                 2 => Some(!self.modes.vt52),
+                12 => Some(self.cursor_blinking),
                 25 => Some(self.cursor_visible),
                 47 | 1047 | 1049 => Some(self.active_alternate),
                 64 => Some(self.pages.coupled),
@@ -3194,6 +3195,10 @@ impl Terminal {
                         self.report_theme(effect.as_mut().map(EffectContext::reborrow))?;
                     }
                 }
+                // xterm's DEC private mode 12 changes blinking independently
+                // of the cursor shape selected by DECSCUSR. Both controls share
+                // the existing render/snapshot presentation state.
+                12 => self.cursor_blinking = enabled,
                 25 => self.cursor_visible = enabled,
                 80 if self.graphics.is_some() => {
                     self.graphics.as_mut().unwrap().set_sixel_scrolling(enabled)

@@ -74,6 +74,10 @@ cargo +1.97.1 build -p termlink-terminal-ffi --release --locked --offline --targ
 
 The DLL is written to `target/x86_64-pc-windows-msvc/release/termlink_terminal_ffi.dll`. Run from the repository root to preserve the Windows static CRT setting in [.cargo/config.toml](.cargo/config.toml). Linux/macOS cross-target checks do not establish runtime or rendering acceptance on those platforms.
 
+### Build the iOS XCFramework on macOS
+
+The [iOS build guide](docs/IOS_BUILD.md) uses pinned Rust 1.97.1 and Xcode to build arm64 devices and arm64/x86_64 simulators, package `TermLinkTerminalCore.xcframework`, and record a separate iOS hash lock and build provenance. It records the actual 2026-10-25 verification scope; application import, linking, and acceptance remain separate steps.
+
 ## Integration and builds
 
 ### Rust, C, and Android
