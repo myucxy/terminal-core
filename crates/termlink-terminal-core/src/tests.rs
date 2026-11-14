@@ -6432,3 +6432,117 @@ fn semantic_mouse_uses_current_dimensions_and_snapshot_restored_modes() {
         ));
     }
 }
+
+#[test]
+fn readline_meta_mode_1034_uses_fixed_utf8_escape_input_and_reports_permanent_reset() {
+    for final_byte in *b"hl" {
+        let mut terminal = Terminal::new(24, 2).unwrap();
+        let mut control = b"[?1034".to_vec();
+        control.push(final_byte);
+        output(&mut terminal, 0, &control).expect("recognized fixed keyboard policy");
+        assert!(!terminal.is_failed_closed());
+        for modifiers in [
+            Modifiers {
+                alt: true,
+                ..Modifiers::NONE
+            },
+            Modifiers {
+                meta: true,
+                ..Modifiers::NONE
+            },
+        ] {
+            for (character, expected) in [('a', b"a".as_slice()), ('é', "é".as_bytes())] {
+                assert_eq!(
+                    terminal.encode_input(InputEvent::Key(KeyEvent {
+                        key: Key::Character(character),
+                        modifiers
+                    })),
+                    Ok(expected.to_vec())
+                );
+            }
+        }
+        assert_eq!(
+            terminal.encode_input(InputEvent::Key(KeyEvent {
+                key: Key::Character('你'),
+                modifiers: Modifiers::NONE
+            })),
+            Ok("你".as_bytes().to_vec())
+        );
+        let mut baseline = Terminal::new(24, 2).unwrap();
+        output(&mut baseline, 0, b"").unwrap();
+        assert_eq!(
+            terminal.export_snapshot_v2().unwrap(),
+            baseline.export_snapshot_v2().unwrap(),
+            "fixed policy has no new snapshot state"
+        );
+        let prepared = terminal
+            .prepare_event_with_host_effects_v2(Event::Output {
+                source_sequence: 1,
+                bytes: b"[?1034$p",
+            })
+            .unwrap();
+        assert_eq!(
+            host_effect_payloads(prepared.host_effect_frame_v2()),
+            [b"[?1034;4$y".as_slice()]
+        );
+        prepared.commit_with(|_| Ok::<(), ()>(())).unwrap();
+        output(
+            &mut terminal,
+            2,
+            b"[?12lAFTER
+",
+        )
+        .unwrap();
+        assert_snapshot_self_closure(&terminal);
+        let restored =
+            Terminal::import_snapshot_v2(&terminal.export_snapshot_v2().unwrap()).unwrap();
+        assert_eq!(
+            restored.encode_input(InputEvent::Key(KeyEvent {
+                key: Key::Character('a'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::NONE
+                }
+            })),
+            Ok(b"a".to_vec())
+        );
+        output(&mut terminal, 3, b"c[?1034hRESET").unwrap();
+        assert!(!terminal.is_failed_closed());
+    }
+}
+
+#[test]
+fn readline_meta_mode_1034_all_splits_restore_and_continue() {
+    for bytes in [b"[?1034h".as_slice(), b"[?1034l".as_slice()] {
+        for split in 0..=bytes.len() {
+            let mut terminal = Terminal::new(24, 2).unwrap();
+            output(&mut terminal, 0, &bytes[..split]).unwrap();
+            output(&mut terminal, 1, &bytes[split..]).unwrap();
+            let mut restored =
+                Terminal::import_snapshot_v2(&terminal.export_snapshot_v2().unwrap()).unwrap();
+            output(
+                &mut restored,
+                2,
+                b"OK
+",
+            )
+            .unwrap();
+            assert_eq!(&row_text(&restored, 0)[..2], "OK");
+            assert_eq!(restored.next_source_sequence(), 3);
+            assert!(!restored.is_failed_closed());
+        }
+    }
+}
+
+#[test]
+fn readline_meta_mode_1034_does_not_accept_unknown_private_parameters() {
+    let mut terminal = Terminal::new(24, 2).unwrap();
+    output(&mut terminal, 0, b"[?1034;12lOK").unwrap();
+    assert!(!terminal.cursor_blinking);
+    assert_eq!(
+        output(&mut terminal, 1, b"[?1034;9999h"),
+        Err(TerminalError::Unsupported("private mode"))
+    );
+    assert!(terminal.is_failed_closed());
+    assert_eq!(terminal.next_source_sequence(), 1);
+}

@@ -4658,6 +4658,65 @@ mod tests {
     }
 
     #[test]
+    fn fixed_meta_1034_v4_abi_reports_policy_restores_snapshot_and_still_rejects_unknown() {
+        let config = TlTerminalConfigV4 {
+            columns: 24,
+            rows: 2,
+            initial_source_sequence: 63,
+            width_profile: 1,
+            ..graphics_config()
+        };
+        // SAFETY: All C ABI objects and input buffers are owned by this test.
+        unsafe {
+            let mut terminal = ptr::null_mut();
+            assert_eq!(tl_terminal_create_v4(&config, &mut terminal), STATUS_OK);
+            assert_eq!(
+                tl_terminal_apply_event(terminal, &output(63, b"[?1034hOK")),
+                STATUS_OK
+            );
+            let mut replies = empty_buffer();
+            assert_eq!(
+                tl_terminal_apply_event_with_host_effects_v2(
+                    terminal,
+                    &output(64, b"[?1034$p"),
+                    &mut replies
+                ),
+                STATUS_OK
+            );
+            assert_eq!(
+                host_effect_payloads(&copy_and_free(replies)),
+                [b"[?1034;4$y".as_slice()]
+            );
+            let frozen = checkpoint(terminal);
+            let snapshot = copy_and_free(export(frozen));
+            let mut restored = ptr::null_mut();
+            assert_eq!(
+                tl_terminal_import_snapshot(
+                    snapshot.as_ptr(),
+                    snapshot.len() as u64,
+                    &mut restored
+                ),
+                STATUS_OK
+            );
+            assert_eq!(
+                tl_terminal_apply_event(restored, &output(65, b"[?1034lMORE")),
+                STATUS_OK
+            );
+            assert_eq!(
+                tl_terminal_apply_event(restored, &output(66, b"[?1034;9999h")),
+                STATUS_UNSUPPORTED
+            );
+            assert_eq!(
+                tl_terminal_apply_event(restored, &output(66, b"retry")),
+                STATUS_FAILED_CLOSED
+            );
+            tl_terminal_checkpoint_destroy(frozen);
+            tl_terminal_destroy(restored);
+            tl_terminal_destroy(terminal);
+        }
+    }
+
+    #[test]
     fn cursor_blink_private_mode_v4_abi_roundtrips_render_queries_and_snapshots() {
         let config = TlTerminalConfigV4 {
             columns: 32,

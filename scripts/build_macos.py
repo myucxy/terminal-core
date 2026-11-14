@@ -331,7 +331,7 @@ def build(args) -> pathlib.Path:
         executed = target == host
         if executed:
             run([str(executable)], source, env, logs / (target + "-c-behavior.log"))
-        libraries.append(record(destination, output, platform="macos", architecture=arch, rid=rid,
+        libraries.append(record(destination, output, platform="macos", architecture=rid.removeprefix("osx-"), rid=rid,
                                 target=target, crate_version=version, abi_version=1,
                                 minimum_os=MINIMUM_MACOS, signing="ad_hoc_local_only",
                                 smoke_executed=executed))

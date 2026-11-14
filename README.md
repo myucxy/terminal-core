@@ -78,6 +78,10 @@ DLL 位于 `target/x86_64-pc-windows-msvc/release/termlink_terminal_ffi.dll`。�
 
 [iOS 构建说明](docs/IOS_BUILD.md)使用固定 Rust 1.97.1 与 Xcode，在 Mac 本地构建设备 arm64、模拟器 arm64/x86_64，打包 `TermLinkTerminalCore.xcframework`，并生成独立 iOS 哈希锁和构建记录。2026-10-25 的实际构建与验证范围见该文档；应用仍需单独导入、链接并验收。
 
+### 在 Mac／Linux 构建 Android JNI
+
+[Android 原生构建说明](docs/ANDROID_BUILD.md)使用固定 Rust 1.97.1、NDK 27.0.12077973 和 API 26。驱动生成四种 ABI 的库及独立构建记录；Windows DLL 与 Android 四库必须来源一致，全部校验后才更新应用的五库锁。
+
 ## 集成与构建
 
 ### Rust、C 与 Android

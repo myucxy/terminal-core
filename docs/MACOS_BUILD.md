@@ -46,6 +46,11 @@ export/import snapshots with identical render frames, and Ctrl+C input encoding.
 Other installed architectures receive a C compile/link check, but are not run
 through Rosetta automatically. Build/test logs are retained under `logs/`.
 
+Library metadata uses the application architecture labels `arm64` and `x64`;
+Mach-O checks and clang still use `arm64` and `x86_64`. A cross-built x64 library
+keeps `smoke_executed=false` until it has actually run on a matching host. The
+application packaging gate continues to reject an unexecuted architecture.
+
 The output includes:
 
 - `native/terminal-core/macos/osx-arm64/libtermlink_terminal_ffi.dylib`, and x64

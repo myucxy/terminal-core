@@ -3051,12 +3051,13 @@ impl Terminal {
         } else {
             self.modes.query_ansi_mode(parameter)
         };
-        let reply = query_reply::build_decrpm_reply(
-            parameter,
-            query_reply::ModeReportStatus::from_setting(setting),
-            private,
-        )
-        .map_err(map_query_reply_error)?;
+        let status = if private && parameter == 1034 {
+            query_reply::ModeReportStatus::PermanentlyReset
+        } else {
+            query_reply::ModeReportStatus::from_setting(setting)
+        };
+        let reply = query_reply::build_decrpm_reply(parameter, status, private)
+            .map_err(map_query_reply_error)?;
         Self::emit_host_reply_v2(effect, reply.as_bytes())
     }
 
@@ -3199,6 +3200,9 @@ impl Terminal {
                 // of the cursor shape selected by DECSCUSR. Both controls share
                 // the existing render/snapshot presentation state.
                 12 => self.cursor_blinking = enabled,
+                // Input stays UTF-8 with ESC-prefixed Alt/Meta. Recognize the
+                // Readline request, but report eight-bit Meta permanently reset.
+                1034 => {}
                 25 => self.cursor_visible = enabled,
                 80 if self.graphics.is_some() => {
                     self.graphics.as_mut().unwrap().set_sixel_scrolling(enabled)
