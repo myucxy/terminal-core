@@ -78,6 +78,10 @@ The DLL is written to `target/x86_64-pc-windows-msvc/release/termlink_terminal_f
 
 The [iOS build guide](docs/IOS_BUILD.md) uses pinned Rust 1.97.1 and Xcode to build arm64 devices and arm64/x86_64 simulators, package `TermLinkTerminalCore.xcframework`, and record a separate iOS hash lock and build provenance. It records the actual 2026-10-25 verification scope; application import, linking, and acceptance remain separate steps.
 
+### Build browser WebAssembly
+
+The [WASM build guide](docs/WASM_BUILD.md) includes the pinned Rust 1.97.1 commands, JavaScript ABI layouts, and a Node terminal render smoke test.
+
 ## Integration and builds
 
 ### Rust, C, and Android

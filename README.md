@@ -82,6 +82,10 @@ DLL 位于 `target/x86_64-pc-windows-msvc/release/termlink_terminal_ffi.dll`。�
 
 [Android 原生构建说明](docs/ANDROID_BUILD.md)使用固定 Rust 1.97.1、NDK 27.0.12077973 和 API 26。驱动生成四种 ABI 的库及独立构建记录；Windows DLL 与 Android 四库必须来源一致，全部校验后才更新应用的五库锁。
 
+### 构建浏览器 WebAssembly
+
+[WASM 构建说明](docs/WASM_BUILD.md)包含 Rust 1.97.1 构建命令、JavaScript ABI 布局和 Node 终端渲染测试。
+
 ## 集成与构建
 
 ### Rust、C 与 Android

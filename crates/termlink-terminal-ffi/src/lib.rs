@@ -4,6 +4,8 @@ mod delta;
 mod history;
 mod input_diagnostic;
 mod projection;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+mod wasm;
 pub use broker::*;
 pub use delta::*;
 pub use history::*;

@@ -671,6 +671,14 @@ _Static_assert(offsetof(TlTerminalInputV3, reserved_v3) == 128,
 #endif
 
 TL_TERMINAL_API uint32_t tl_terminal_abi_version(void);
+#if defined(__wasm32__) && !defined(__wasi__) && !defined(__EMSCRIPTEN__)
+/* Browser WASM scratch memory. Allocation is zero-filled and 8-byte aligned.
+ * Zero or failed allocation returns NULL. Free takes the live base pointer
+ * (NULL is a no-op) and rejects pointers outside the scratch allocation table.
+ * Use tl_terminal_buffer_free for core-owned TlTerminalBuffer payloads. */
+TL_TERMINAL_API uint8_t *tl_terminal_wasm_alloc(uint32_t byte_len);
+TL_TERMINAL_API TlTerminalStatus tl_terminal_wasm_free(uint8_t *data);
+#endif
 /* Maximum canonical Snapshot V2 size for the legacy snapshot APIs (64 MiB). */
 TL_TERMINAL_API uint64_t tl_terminal_max_snapshot_bytes(void);
 /* Explicit experimental graphics Snapshot 2.22 APIs use a separate 128 MiB limit. */

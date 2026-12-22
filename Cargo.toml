@@ -23,3 +23,9 @@ all = "deny"
 # pointers remain outside what catch_unwind can recover.
 [profile.release]
 panic = "unwind"
+
+# The distributed wasm32-unknown-unknown standard library uses panic=abort.
+[profile.wasm-release]
+inherits = "release"
+panic = "abort"
+strip = "symbols"
